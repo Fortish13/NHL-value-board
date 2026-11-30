@@ -213,6 +213,13 @@ table.cmb tr.dbl td{background:rgba(250,204,21,.08)}
 table.cmb tr.dbl td:first-child{box-shadow:inset 3px 0 0 var(--gold)}
 tr.dbl td.l>b{color:var(--gold)}
 .dbl-note b{color:var(--gold)}
+/* paris buteur en or et en rose (30/11/2026) : la couleur de la ligne du joueur sur la carte quand tu as parié */
+.c-or{color:var(--gold)} .c-rose{color:var(--pink)}
+.cm-mine .mn-b.mn-or{border-color:var(--gold);color:var(--gold)}
+.cm-mine .mn-b.mn-rose{border-color:var(--pink);color:var(--pink)}
+tr.bt-or td{background:rgba(250,204,21,.08)} tr.bt-or td:first-child{box-shadow:inset 3px 0 0 var(--gold)}
+tr.bt-rose td{background:rgba(232,121,249,.06)} tr.bt-rose td:first-child{box-shadow:inset 3px 0 0 var(--pink)}
+tr.bt-or .bt-sc{color:var(--gold);font-weight:600} tr.bt-rose .bt-sc{color:var(--pink);font-weight:600}
 /* vue compacte, état de la forme */
 .viewbar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:0 0 8px;font-size:12px}
 .viewbar .btn.on{border-color:var(--crease);color:var(--ice)}
@@ -599,7 +606,7 @@ const LEAGUE = { sogPerGame:29.4, teamToiMin:300 };  // repères ligue (TOI pati
 // DATE DE CETTE VERSION (19/10/2026) : affichée en haut de la page, dans l'auto-test et dans l'export (diag.version).
 // Export du 19/10 : l'outil en service était encore celui du 14/10 sans que rien ne le montre. La plus récente date
 // ouverte dans ce navigateur est gardée (nhlvb_build) : un fichier plus ancien le signale.
-const BUILD='2026-11-28';
+const BUILD='2026-11-30';
 const BUILD_REV=1;                                   // livraisons du même jour : « (2) » après la date (1 = rien)
 const buildLbl=(y=true,b=BUILD)=>`${b.slice(8,10)}/${b.slice(5,7)}${y?'/'+b.slice(0,4):''}`;
 
@@ -3671,6 +3678,30 @@ function bindCmToggle(){
 // compositions saisies à la main, pour voir d'un coup d'œil ce que j'ai déjà fait ». Sous la ligne du match, seulement
 // s'il y a quelque chose : tes paris (en attente ; réglés : ✓ gagné, ✗ perdu, ≡ remboursé) et ta saisie de composition
 // (gardien choisi à la main, absents cochés, composition collée). Le gardien choisi à la main porte aussi « ✎ ».
+// PARIS BUTEUR EN OR ET EN ROSE (30/11/2026). Demande de Nicolas : « mettre en lumière les paris buteur rose et or,
+// peut-être de la même couleur ; comme ça, à l'avenir, je pourrai aussi me faire mon propre avis ». Un pari buteur prend la
+// couleur qu'avait la ligne du joueur sur la carte quand il l'a enregistré : 'o' en or (jouable des deux façons), 'r' en rose
+// (ajouté selon les 3 dernières semaines), 'n' ni l'un ni l'autre (ligne blanche, joueur hors du bloc) ; null : inconnue.
+// Enregistrée avec le pari (sc.cl) depuis le 30/11 ; pour un pari d'avant, reprise du journal au coup d'envoi : en or =
+// proposé par le modèle ET jouable selon les 3 semaines à la cote relevée (la règle de la ligne « en or » du bilan), à partir
+// du 28/11, jour où l'or est apparu sur la carte ; en rose = drapeau 128 (lignes roses, depuis le 22/11) ; avant le 22/11,
+// aucune ligne de couleur. Mêmes couleurs que la carte ; bilan par couleur en tête du bilan des buteurs (Précision).
+const COL_PINK_FROM='2026-11-22', COL_GOLD_FROM='2026-11-28', COL_CLS={o:'bt-or',r:'bt-rose'}, MN_CLS={o:' mn-or',r:' mn-rose'};
+// couleur de la ligne d'un joueur sur la carte, à l'instant (mêmes lignes et mêmes cotes que le bloc des buteurs)
+function cardColOf(g,R,pid){ if(!g||!R?.players?.length) return null;
+  const {rows,ext}=scoRows(g,R), z=[...rows,...ext].find(z=>z.p.id===+pid); if(!z) return 'n';
+  return dblOf(z.p,z.x?.o)?'o':(z.r?'r':'n'); }
+// couleur reprise du journal (relevé des joueurs cotés au coup d'envoi)
+function scaColOf(e,id,date){ if(!e?.sca) return null;
+  for(const x of e.sca.split(';')){ const q=x.split(':'); if(+q[0]!==+id) continue; const f=+q[4], o=+q[3]/100;
+    if(date>=COL_GOLD_FROM&&q.length>=8&&(f&4)){ const g3=+q[5], n3=+q[6];
+      if(n3>=R3W_MIN&&g3>0&&o>1&&o>=(1+CFG.minEdge)/(1-Math.exp(-g3/n3))) return 'o'; }
+    return f&128?'r':'n'; }
+  return 'n'; }
+function betCol(b,LG){ if(!b?.sc) return null; const c=b.sc.cl; if(c==='o'||c==='r'||c==='n') return c;
+  if((b.date||'')<COL_PINK_FROM) return 'n';
+  return scaColOf(LG?LG.get(b.gameId):S.log.find(x=>x.gameId===b.gameId),b.sc.id,b.date); }
+function betColTip(c){ return c==='o'?'ligne en or quand tu as parié (jouable des deux façons)':(c==='r'?'ligne rose quand tu as parié (3 dernières semaines)':''); }
 function myBetsOf(g){ return S.bets.filter(b=>b.gameId===g.id||(b.gameId!==g.id&&b.date===S.date&&b.home===g.home.abv&&b.away===g.away.abv)); }
 function betShortHTML(b){
   const o2=v=>v>1?` ${fmt(v,2)}`:'';
@@ -3683,8 +3714,8 @@ function betShortHTML(b){
   const st=b.settled, allP=!!st&&(st.legs||[]).every(l=>l.r==='P');
   const mark=!st?'':(allP?' <span class="dimtxt" title="remboursé">≡</span>'
     :(st.net>0?` <span class="up" title="gagné : +${fmt(st.net,2)} €">✓</span>`:` <span class="dn" title="perdu : ${fmt(st.net,2)} €">✗</span>`));
-  const stake=+b.stake||0;
-  return `<span class="mn mn-b" title="${escHtml(`Pari enregistré${b.book?' chez '+b.book:''} : mise ${fmt(stake,2)} €${st?'':' — en attente du résultat'}`)}">${t} · ${fmt(stake,stake%1?2:0)} €${mark}</span>`;
+  const stake=+b.stake||0, c=betCol(b);                 // en or, en rose : la couleur de sa ligne quand tu as parié (30/11/2026)
+  return `<span class="mn mn-b${MN_CLS[c]||''}" title="${escHtml(`Pari enregistré${b.book?' chez '+b.book:''} : mise ${fmt(stake,2)} €${st?'':' — en attente du résultat'}${MN_CLS[c]?` — ${betColTip(c)}`:''}`)}">${t} · ${fmt(stake,stake%1?2:0)} €${mark}</span>`;
 }
 function cmMineHTML(g,R){
   const B=myBetsOf(g), C=[];
@@ -4538,10 +4569,11 @@ function bindBetForms(){
       const pid=+v('scp').value, pl=scorerPick(gid,pid), so=+String(v('scodd').value).replace(',','.');
       if(!pl){ toast('Choisis le joueur'); return; }
       if(!(so>1)){ toast('Indique ta cote buteur'); return; }
+      const cl=cardColOf(g,S.proj.get(gid),pl.id);          // couleur de sa ligne sur la carte au moment du pari (30/11/2026)
       S.bets.push({ id:'b'+Date.now()+Math.floor(Math.random()*1e3), date:S.date, gameId:gid, away:g.away.abv, home:g.home.abv,
-        sc:{id:pl.id,name:pl.name,team:pl.team,odd:so,...(pl.pos?{po:posKey(pl.pos)}:{}),...(pl.hors?{hors:true}:{})}, combo:false, comboOdd:0, stake, book:v('book').value.trim()||null,   // po : poste du joueur (bilan, 14/10/2026)
+        sc:{id:pl.id,name:pl.name,team:pl.team,odd:so,...(pl.pos?{po:posKey(pl.pos)}:{}),...(pl.hors?{hors:true}:{}),...(cl?{cl}:{})}, combo:false, comboOdd:0, stake, book:v('book').value.trim()||null,   // po : poste du joueur (bilan, 14/10/2026)
         pModel:{sc:pl.pGoal}, settled:null });                // on fige la probabilité du modèle au moment du pari
-      saveBets(); render(); renderBt(); toast(`Pari buteur enregistré · ${pl.name} @ ${fmt(so,2)} · ${fmt(stake,2)} €`); return;
+      saveBets(); render(); renderBt(); toast(`Pari buteur enregistré · ${pl.name} @ ${fmt(so,2)} · ${fmt(stake,2)} €${cl==='o'?' · ligne en or':(cl==='r'?' · ligne rose':'')}`); return;
     }
     const combo=v('combo').checked, cOdd=+String(v('combodd').value).replace(',','.');
     if(combo){
@@ -5580,10 +5612,10 @@ function bilRow(lbl,a,cls){
     +`<td class="mono">${fmt(a.st,2)} €</td><td class="mono ${a.net>0?'up':(a.net<0?'dn':'')}">${bilSg(a.net)} €</td><td class="mono ${roi>0?'up':(roi<0?'dn':'')}">${roi==null?'—':`${roi>=0?'+':''}${(100*roi).toFixed(0)} %`}</td></tr>`;
 }
 // un regroupement → ses lignes (par défaut du plus joué au moins joué) dans un tableau, total éventuel
-function bilTable(first,m,lab,pf,of,sort,tot){
+function bilTable(first,m,lab,pf,of,sort,tot,cls){       // cls : classe de chaque ligne (30/11/2026)
   const ks=[...m.keys()].sort(sort||((a,b)=>m.get(b).length-m.get(a).length));
   return `<div class="tscroll"><table class="bil"><tr><th class="l">${first}</th><th>paris</th><th title="Gagnés / attendus selon la probabilité du modèle au moment du pari (* : elle manque pour certains)">gagnés / attendus</th><th>cote moy.</th><th>misé</th><th>net</th><th>ROI</th></tr>`
-    +ks.map(k=>bilRow(lab(k),bilAgg(m.get(k),pf,of))).join('')+(tot?bilRow('ensemble',tot,'tot'):'')+`</table></div>`;
+    +ks.map(k=>bilRow(lab(k),bilAgg(m.get(k),pf,of),cls?.(k))).join('')+(tot?bilRow('ensemble',tot,'tot'):'')+`</table></div>`;
 }
 function bilKpis(a,pend,ao,more){
   const roi=a.st>0?a.net/a.st:null, kpi=(t,v,s,c='')=>`<div><div class="sec">${t}</div><div class="big ${c}">${v}</div><div class="note">${s}</div></div>`;
@@ -5624,10 +5656,12 @@ function scoFromCtl(from){ return `<label class="bil-from">depuis le <input type
 // joueur ajouté en rose au bloc des buteurs (journal : drapeau 128 de sca, depuis le 22/11)
 function scaPink(e,id){ return !!e?.sca&&e.sca.split(';').some(x=>{ const q=x.split(':'); return +q[0]===+id&&!!(+q[4]&128); }); }
 // « En bref » en tête du bilan des buteurs : tes paris (en €), lignes roses et proposés par le modèle (1 u à la cote relevée)
-function scoBriefHTML(X,pf,of,R){
+function scoBriefHTML(X,pf,of,R,LG){
   const P=[], cl=v=>v>0?'up':(v<0?'dn':''), s=(n,w)=>n>1?w+'s':w;
   if(X.length){ const A=bilAgg(X,pf,of), roi=A.st>0?A.net/A.st:null;
-    P.push(`tes paris buteur <b class="${cl(A.net)}">${bilSg(A.net)} €</b> (${A.n} ${s(A.n,'réglé')}, ${A.w} ${s(A.w,'gagné')}${roi==null?'':`, ROI ${roi>=0?'+':''}${(100*roi).toFixed(0)} %`})`); }
+    const C=bilGroup(X,b=>betCol(b,LG)), cs=[['o','en or','c-or'],['r','en rose','c-rose']].filter(([k])=>C.has(k)).map(([k,l,c])=>{ const a=bilAgg(C.get(k),pf,of);
+      return `<span class="${c}">${l}</span> <b class="${cl(a.net)}">${bilSg(a.net)} €</b> (${a.n} ${s(a.n,'réglé')})`; });   // tes paris en or, en rose (30/11/2026)
+    P.push(`tes paris buteur <b class="${cl(A.net)}">${bilSg(A.net)} €</b> (${A.n} ${s(A.n,'réglé')}, ${A.w} ${s(A.w,'gagné')}${roi==null?'':`, ROI ${roi>=0?'+':''}${(100*roi).toFixed(0)} %`})${cs.length?`, dont ${cs.join(', ')}`:''}`); }
   for(const [l,T,g] of [['en or (valeur des deux façons)',R.r3d,'réglé'],['lignes roses',R.r3x,'réglée'],['proposés par le modèle',R.v2,'réglé']]) if(T.nm)
     P.push(`${l} <b class="${cl(T.net)}">${bilSg(T.net,1)} u</b> (${T.n} ${s(T.n,g)} : ${T.w} ${s(T.w,'but')} pour ${fmt(T.ao,1)} selon la cote)`);
   return P.length?`<p class="bil-brief"><b>En bref</b> — ${P.join(' · ')}</p>`:'';
@@ -5699,7 +5733,10 @@ function scorerBilanHTML(bets,D,from){
       const sk=S.teams.get(b.sc.team)?.skaters?.find(x=>x.id===b.sc.id); return sk?posKey(sk.pos):'?'; };
     const POS={F:'attaquants',D:'défenseurs','?':'poste inconnu (paris d\'avant le 08/10)'}, PO=['F','D','?'];
     const V=bilGroup(X,b=>b.date>='2026-10-08'?0:1);
+    // couleur de la ligne quand tu as parié (30/11/2026) : en or, en rose, ni l'un ni l'autre, inconnue
+    const CO=['o','r','n','?'], COL={o:'<b class="c-or">en or</b> — jouable des deux façons (sur la carte depuis le 28/11)',r:'<b class="c-rose">en rose</b> — ajouté selon les 3 dernières semaines (depuis le 22/11)',n:'ni or ni rose (ligne blanche du modèle, joueur hors du bloc ; avant le 22/11)','?':'couleur inconnue (match sans relevé des joueurs cotés au journal)'};
     mine=`<div class="sec">Tes paris buteur</div>`+bilKpis(A,pend,ao,refund?`${refund} remboursé${refund>1?'s':''} (n'a pas joué)`:'')
+      +bilTable('<span title="La couleur de la ligne du joueur sur la carte quand tu as parié : enregistrée avec le pari depuis le 30/11 ; pour un pari d\'avant, reprise du journal au coup d\'envoi (en or : proposé par le modèle et jouable selon les 3 semaines à la cote relevée, à partir du 28/11 ; en rose : ligne rose, depuis le 22/11).">couleur de la ligne quand tu as parié</span>',bilGroup(X,b=>betCol(b,LG)??'?'),k=>COL[k],pf,of,(a,b)=>CO.indexOf(a)-CO.indexOf(b),null,k=>COL_CLS[k])
       +bilTable('d\'où venait le joueur',bilGroup(X,orig),k=>ORIG[k],pf,of,(a,b)=>ORD.indexOf(a)-ORD.indexOf(b),A)
       +bilTable('poste',bilGroup(X,pos),k=>POS[k]||k,pf,of,(a,b)=>PO.indexOf(a)-PO.indexOf(b))
       +(V.size>1?bilTable('répartition des buteurs',V,k=>['depuis la révision du 08/10','avant la révision du 08/10'][k],pf,of,(a,b)=>a-b):'')
@@ -5731,7 +5768,7 @@ function scorerBilanHTML(bets,D,from){
     <p class="note">Proposés : cote relevée au coup d'envoi au-dessus du « dès ». Les écartés sont suivis pour juger les garde-fous : bilan s'ils avaient été joués ; s'ils marquaient autant qu'annoncé, les garde-fous seraient trop stricts. Les plus probables n'ont pas de cote relevée : seulement marqué / annoncé. Par tranche (17/10) : un joueur annoncé haut mais « à valeur » est un joueur sur lequel le modèle est plus optimiste que le marché — si la tranche « 30 % et plus » reste sous l'annoncé, c'est là que le modèle se trompe. Depuis le 25/10, ces joueurs ne sont plus proposés (garde-fou : sur eux, le marché a raison) ; il sera levé si, à 40 écartés réglés pour cette raison, leur bilan à 1 u est positif. Par cote (12/11) : les bornes du bilan de tes paris ; quand « prudence » est allumée, une tranche où les proposés marquent au moins autant qu'annoncé (${SCO_ZMIN} cas ou plus) garde sa valeur « ✓ ». Relevés (12/11) : la valeur n'existe que par le relèvement de la part du joueur (répartition du 07/11) — montrés, jamais proposés, à trancher à 300 réglés.</p>
     ${R.hi.nm>=40?`<p class="note bil-hi-crit"><b>Critère du garde-fou « annoncé ${pct(CFG.scMaxP,0)} et plus »</b> : ${R.hi.nm} écartés réglés, ${R.hi.w} ont marqué (${fmt(R.hi.ao,1)} selon la cote), bilan à 1 u ${bilSg(R.hi.net,1)} u → ${R.hi.net>0?`<span class="up">atteint : il peut être levé (Réglages, probabilité max. proposée à 100)</span>${R.hi.vr>0?` <span class="dimtxt bil-hi-m">— bilan ${Math.abs(R.hi.net)<=marge(R.hi)?'dans':'au-delà de'} la marge du hasard (± ${fmt(marge(R.hi),0)} u)${Math.abs(R.hi.net)<=marge(R.hi)?' : rien ne dit encore que ces joueurs rapportent':''}</span>`:''}`:'maintenu'}.</p>`:''}`:'';
   const det=scorerDashHTML(D);
-  return bilCard('bil-sco','--amber','Bilan — buteurs',from,scoBriefHTML(X,pf,of,R)+mine+prop
+  return bilCard('bil-sco','--amber','Bilan — buteurs',from,scoBriefHTML(X,pf,of,R,LG)+mine+prop
     +(det?`<div class="sec" style="margin-top:14px">Suivi détaillé (version en service, garde-fous, plus probables, profil au tir, tirs attendus)</div>${det}`:''),{lead:true,ctl:scoFromCtl(from)});
 }
 /* ---------- ROI : progression et potentiel (20/10/2026) ---------- */
@@ -5941,7 +5978,7 @@ function renderBt(){
   const sBets=S.bets.filter(b=>sIn(b.date)), sDone=S.log.filter(x=>x.res&&sIn(x.date));
 
   /* ---------- 1. mes paris réels ---------- */
-  const sb=bets.filter(b=>b.settled);
+  const sb=bets.filter(b=>b.settled), LGb=new Map(S.log.map(e=>[e.gameId,e]));   // journal : couleur des paris d'avant le 30/11
   let rStake=0,rNet=0,rW=0,rL=0,rP=0;
   for(const b of sb){
     rStake+=b.settled.staked; rNet+=b.settled.net;
@@ -5964,12 +6001,13 @@ function renderBt(){
     </div>
     <table><thead><tr><th class="l">Date</th><th class="l">Match</th><th class="l">Pari</th><th class="l">Book</th><th title="Probabilité du modèle au moment du pari × ta cote − 1">Valeur au pari</th><th>Mise</th><th>Détail</th><th>Net</th><th></th></tr></thead>
     <tbody>${[...bets].sort((a,b)=>a.date<b.date?1:-1).map(b=>{
-      const lbl=[b.sc?`Buteur : ${escHtml(b.sc.name)} (${b.sc.team}) @${fmt(b.sc.odd,2)}`:null,
+      const c=b.sc?betCol(b,LGb):null;                      // en or, en rose : la couleur de sa ligne quand tu as parié (30/11/2026)
+      const lbl=[b.sc?`Buteur : <span class="bt-sc">${escHtml(b.sc.name)}</span> (${b.sc.team}) @${fmt(b.sc.odd,2)}${c==='o'?' <span class="shc w2" title="'+betColTip(c)+'">en or</span>':(c==='r'?' <span class="shc w3" title="'+betColTip(c)+'">en rose</span>':'')}`:null,
         b.tot?`${b.tot.side==='O'?'Plus':'Moins'} de ${b.tot.line}${b.tot.base==='reg'?' (60 min)':''}${b.tot.odd>1?' @'+fmt(b.tot.odd,2):''}`:null,
                  b.res?`${({H:b.home+' 60min',A:b.away+' 60min',D:'Nul 60min',HOT:b.home+' prol.',AOT:b.away+' prol.'})[b.res.sel]}${b.res.odd>1?' @'+fmt(b.res.odd,2):''}`:null]
                  .filter(Boolean).join(b.combo?' × ':' + ');
       const det=b.settled?b.settled.legs.map(l=>`<span class="${l.r==='W'?'up':(l.r==='L'?'dn':'dimtxt')}">${l.r==='W'?'✓':(l.r==='L'?'✗':'≡')}</span>`).join(' '):'<span class="dimtxt">en attente</span>';
-      return `<tr><td class="l dimtxt mono">${b.date}</td><td class="l">${b.away} @ ${b.home}</td>
+      return `<tr${COL_CLS[c]?` class="${COL_CLS[c]}"`:''}><td class="l dimtxt mono">${b.date}</td><td class="l">${b.away} @ ${b.home}</td>
         <td class="l">${lbl}${b.combo?` <span class="pill">combiné${b.comboOdd>1?' @'+fmt(b.comboOdd,2):''}</span>`:''}</td>
         <td class="l dimtxt">${b.book||'—'}</td>
         <td class="mono">${(()=>{ const v=betValue(b); return v?`<span class="${v.ev>=CFG.minEdge?'up':(v.ev<0?'dn':'dimtxt')}" title="modèle ${pct(v.p,0)} × cote ${fmt(v.o,2)}">${v.ev>=0?'+':''}${(100*v.ev).toFixed(0)} %</span>`:'<span class="dimtxt">—</span>'; })()}</td>
@@ -5977,6 +6015,7 @@ function renderBt(){
         <td class="mono ${b.settled?(b.settled.net>0?'up':(b.settled.net<0?'dn':'')):''}"${b.settled?.est?' title="Jambe remboursée sans cote saisie : gain estimé avec la cote juste du modèle"':''}>${b.settled?(b.settled.est?'≈':'')+(b.settled.net>=0?'+':'')+fmt(b.settled.net,2)+' €':'—'}</td>
         <td><button class="ghost" data-delbet="${b.id}" style="padding:0 6px;font-size:11px">✕</button></td></tr>`;
     }).join('')}</tbody></table>
+    ${bets.some(b=>COL_CLS[b.sc?betCol(b,LGb):null])?`<p class="note bt-col-note"><b class="c-or">En or</b>, <b class="c-rose">en rose</b> : la couleur de la ligne du joueur sur la carte quand tu as parié (l'or depuis le 28/11, le rose depuis le 22/11) — enregistrée avec le pari depuis le 30/11, reprise du journal pour les paris d'avant. Ton bilan par couleur : « Bilan — buteurs », en tête de cet onglet.</p>`:''}
     ${betValueHTML(bets)}
     ${bookAgg.size>1?`<div class="sec" style="margin-top:14px">Par bookmaker</div>
     <table><thead><tr><th class="l">Book</th><th>Paris</th><th>Misé</th><th>Net</th><th>ROI</th></tr></thead><tbody>

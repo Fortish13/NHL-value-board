@@ -606,7 +606,7 @@ const LEAGUE = { sogPerGame:29.4, teamToiMin:300 };  // repères ligue (TOI pati
 // DATE DE CETTE VERSION (19/10/2026) : affichée en haut de la page, dans l'auto-test et dans l'export (diag.version).
 // Export du 19/10 : l'outil en service était encore celui du 14/10 sans que rien ne le montre. La plus récente date
 // ouverte dans ce navigateur est gardée (nhlvb_build) : un fichier plus ancien le signale.
-const BUILD='2026-11-30';
+const BUILD='2026-12-06';
 const BUILD_REV=1;                                   // livraisons du même jour : « (2) » après la date (1 = rien)
 const buildLbl=(y=true,b=BUILD)=>`${b.slice(8,10)}/${b.slice(5,7)}${y?'/'+b.slice(0,4):''}`;
 
@@ -3199,13 +3199,17 @@ function comboTxt(c,short){
   const r=c.base==='reg'?' (60 min)':'';
   return short?`<b>${c.abv}</b> + ${c.s==='O'?'plus':'moins'} de ${fl(c.L)}`:`<b>${c.abv} gagne${r}</b> + <b>${c.s==='O'?'plus':'moins'} de ${fl(c.L)} buts${r}</b>`;
 }
+// vue compacte : le choix du modèle en or s'il l'est, sinon le meilleur en or du bloc en dessous (06/12/2026, option A)
+function cmGoldHTML(g,R,bs){ if(dblOf(bs.p,bs.x.o)) return ` <span class="shc w2" title="${escHtml(GOLD_TIP)}">en or</span>`;
+  const gb=scoGoldBest(g,R); if(!gb) return '';
+  return `<br><span class="dimtxt">en or :</span> <b class="c-or" title="${escHtml(GOLD_TIP)}">${escHtml(String(gb.p.name).split(' ').slice(-1)[0])}</b> <span class="mono">${fmt(gb.x.o,2)} <span class="up">+${(100*gb.d.v).toFixed(0)} %</span></span>`; }
 function comboCellHTML(g,R){
   const c=comboPick(g,R); if(!c) return '<span class="dimtxt">—</span>';
   // meilleur buteur à valeur (cote saisie ou US), s'il y en a un au-dessus du « dès »
   let bs=null; for(const p of (R.players||[])){ if(p.noHist) continue; const x=oddFor(g,p); if(!x) continue; const v=p.pGoal*x.o-1; if(v>=CFG.minEdge&&!scoGuard(p,x.o)&&(!bs||v>bs.v)) bs={p,x,v}; }
   return `${comboTxt(c,true)} <span class="mono">${pct(c.p,0)}</span> <span class="dimtxt mono">dès ${fmt(c.need,2)}</span>`
     +(c.alt?`<br><span class="dimtxt cmb-alt" title="Variante : l'autre côté du total. Joue celle des deux que ton bookmaker paie au-dessus de son « dès ».">ou ${c.alt.s==='O'?'plus':'moins'} de ${fl(c.alt.L)} <span class="mono">${pct(c.alt.p,0)} dès ${fmt(c.alt.need,2)}</span></span>`:'')
-    +(bs?`<br><span class="dimtxt">buteur :</span> <b>${escHtml(String(bs.p.name).split(' ').slice(-1)[0])}</b> <span class="mono">${fmt(bs.x.o,2)} <span class="up">+${(100*bs.v).toFixed(0)} %</span></span>${scoBadAt(bs.x.o)?' <span class="warn" title="Buteurs à valeur suivis nettement sous l\'annoncé : voir le bloc Buteurs">prudence</span>':(()=>{ const b=scoBandWarn(bs.p.pGoal); return b?` <span class="warn sco-bw" title="${escHtml(scoBandTitle(b))}">⚠ ${b.w}/${b.n}</span>`:''; })()}`:'');
+    +(bs?`<br><span class="dimtxt">buteur :</span> <b${dblOf(bs.p,bs.x.o)?' class="c-or"':''}>${escHtml(String(bs.p.name).split(' ').slice(-1)[0])}</b> <span class="mono">${fmt(bs.x.o,2)} <span class="up">+${(100*bs.v).toFixed(0)} %</span></span>${scoBadAt(bs.x.o)?' <span class="warn" title="Buteurs à valeur suivis nettement sous l\'annoncé : voir le bloc Buteurs">prudence</span>':(()=>{ const b=scoBandWarn(bs.p.pGoal); return b?` <span class="warn sco-bw" title="${escHtml(scoBandTitle(b))}">⚠ ${b.w}/${b.n}</span>`:''; })()}${cmGoldHTML(g,R,bs)}`:'');
 }
 function comboBlockHTML(g,R){
   const c=comboPick(g,R); if(!c) return '';
@@ -3384,6 +3388,17 @@ function scoGuard(p,o){
     return {k:'up',t:`relevé : valeur ${sg(p.pGoal*o-1)} avec sa part relevée vers la moyenne de son poste (${pct(p.pGoal,1)}), ${sg(pg*o-1)} avant (${pct(pg,1)}) — elle n'existe que par le relèvement, jamais mesuré sur de tels joueurs : montré, jamais proposé, suivi à part`}; }
   return null;
 }
+// L'OR DANS LES « PLUS-VALUES » DE LA CARTE (06/12/2026). Demande de Nicolas : « option A » — la ligne « Meilleure valeur »
+// sous le bloc des buteurs et « buteur : » de la colonne des combinés (vue compacte) gardent le choix du modèle (la plus grande
+// valeur, sans garde-fou) ; s'il est en or, son nom passe en or avec l'étiquette « en or » ; sinon, le meilleur joueur en or
+// du bloc (la plus grande valeur du modèle parmi les lignes en or, blanches ou roses) est ajouté : « en or : … ». Mesuré
+// avant (export du 06/12, tous les joueurs cotés, 1 u) : du 28/11 au 05/12, la meilleure valeur 59 matchs, +26 % ; le
+// meilleur en or à sa place 55 matchs, +47 % ; le même joueur une fois sur deux ; rien de démontré. Affichage seulement.
+function scoGoldBest(g,R){ if(!R?.players?.length) return null; const {rows,ext}=scoRows(g,R); let best=null;
+  for(const z of [...rows,...ext]){ const d=dblOf(z.p,z.x?.o); if(d&&(!best||d.v>best.d.v)) best={p:z.p,x:z.x,d}; }
+  return best; }
+const GOLD_TIP='En or : jouable des deux façons à sa cote — le modèle le propose (valeur, sans garde-fou) ET ses seules 3 dernières semaines aussi (cote ≥ « dès 3 sem. »). Du 28/11 au 05/12 (tous les joueurs cotés, 1 u) : or 127, +13 % ; rose seul 285, −23 % ; blanc seul 164, −9 % — rien de démontré.';
+function scoGoldTxt(gb){ return gb?` · <span class="c-or sco-gold" title="${escHtml(GOLD_TIP)}">en or : <b>${escHtml(gb.p.name)}</b> à ${fmt(gb.x.o,2)} (${pct(gb.p.pGoal,0)} selon le modèle, +${(100*gb.d.v).toFixed(0)} %)</span>`:''; }
 function scoBestTxt(g,R){
   let b=null, nG=0, nUp=0; for(const p of R.players){ if(p.noHist) continue; const x=oddFor(g,p); if(!x) continue; const v=p.pGoal*x.o-1;
     const gd=v>=CFG.minEdge?scoGuard(p,x.o):null; if(gd){ nG++; if(gd.k==='up') nUp++; continue; }   // écarté par les garde-fous (relevés : 12/11/2026)
@@ -3391,7 +3406,8 @@ function scoBestTxt(g,R){
   const gTxt=nG?` <span class="dimtxt">(${nG} écarté${nG>1?'s':''} par les garde-fous : ${CFG.scMaxP<1?`écart au marché, défenseur sous ${pct(CFG.scMinD,0)} ou annoncé ${pct(CFG.scMaxP,0)} et plus`:`écart au marché ou défenseur sous ${pct(CFG.scMinD,0)}`}${nUp?` ; dont ${nUp} relevé${nUp>1?'s':''} — valeur due au seul relèvement de sa part`:''})</span>`:'';
   if(!b) return nG?`<span class="dimtxt">Aucune valeur retenue.</span>${gTxt}`:'<span class="dimtxt">Tape la cote de ton bookmaker : la valeur s\'affiche aussitôt, la meilleure est désignée ici.</span>';
   const bw=b.v>=CFG.minEdge&&!scoBadAt(b.o)?scoBandWarn(b.p.pGoal):null;
-  return b.v>=CFG.minEdge?`<span class="up">Meilleure valeur : <b>${escHtml(b.p.name)}</b> buteur à ${fmt(b.o,2)} (${pct(b.p.pGoal,0)} selon le modèle, +${(100*b.v).toFixed(0)} %)</span>${bw?` <span class="warn sco-bw" title="${escHtml(scoBandTitle(bw))}">⚠ tranche ${bw.l} : ${bw.w} sur ${bw.n} pour ${fmt(bw.a,1)} annoncés</span>`:''}${shotChips(shotProfile(b.p))}${gTxt}${scoTrackWarn()}`
+  const isG=b.v>=CFG.minEdge&&!!dblOf(b.p,b.o), gb=b.v>=CFG.minEdge&&!isG?scoGoldBest(g,R):null;   // en or (06/12/2026)
+  return b.v>=CFG.minEdge?`<span class="up">Meilleure valeur : <b${isG?' class="c-or"':''}>${escHtml(b.p.name)}</b> buteur à ${fmt(b.o,2)} (${pct(b.p.pGoal,0)} selon le modèle, +${(100*b.v).toFixed(0)} %)</span>${isG?` <span class="shc w2" title="${escHtml(GOLD_TIP)}">en or</span>`:''}${bw?` <span class="warn sco-bw" title="${escHtml(scoBandTitle(bw))}">⚠ tranche ${bw.l} : ${bw.w} sur ${bw.n} pour ${fmt(bw.a,1)} annoncés</span>`:''}${shotChips(shotProfile(b.p))}${scoGoldTxt(gb)}${gTxt}${scoTrackWarn()}`
     :`<span class="dimtxt">Aucune cote saisie n'atteint le « dès » : la meilleure est ${escHtml(b.p.name)} à ${fmt(b.o,2)} (${b.v>=0?'+':''}${(100*b.v).toFixed(0)} %).</span>${gTxt}`;
 }
 // PROFIL AU TIR (07/10/2026) — demande : « la stat tir / but et le % qui va avec, dans la partie buteur
@@ -3492,12 +3508,16 @@ function xgCellHTML(p){ const x=xgOf(p); if(!x) return '<td class="mono dimtxt">
 // restent en dernier. Une ligne du modèle que les 3 semaines jugent aussi jouable porte l'étiquette rose « 3 sem. ».
 // Affichage en parallèle : les lignes du modèle, leur ordre entre elles, la meilleure valeur, les propositions, les garde-fous
 // et le journal du modèle ne changent pas. Les ajoutés sont journalisés (sca : drapeau 128) et suivis au bilan des buteurs.
-const R3W_XN=5;
+// LISTE PLUS LONGUE (06/12/2026). Demande de Nicolas : « plus d'affichage de joueurs dans la liste qu'actuellement » —
+// réponses : 10 lignes blanches (le choix du modèle, à la place de 5) et 8 lignes roses (à la place de 5). Du 28/11 au 05/12,
+// 9 joueurs en or sur 130 restaient hors du bloc faute de place à 5 lignes ; aucun à 10. Sans aucune cote dans le match :
+// toujours les 3 plus probables du modèle (pas de valeur à classer).
+const R3W_XN=8, SCO_WN=10;
 function scoRows(g,R,oddF=oddFor){
   const P=(R?.players||[]).filter(p=>!p.noHist);
   const withOdds=P.filter(p=>oddF(g,p)).map(p=>{ const x=oddF(g,p), v=p.pGoal*x.o-1; return {p,x,v,gd:v>=CFG.minEdge?scoGuard(p,x.o):null}; })
     .sort((a,b)=>(!!a.gd-!!b.gd)||(b.v-a.v));                  // les écartés par les garde-fous après les autres
-  const byValue=withOdds.length>0, rows=byValue?withOdds.slice(0,5):P.slice(0,3).map(p=>({p,x:null,v:null}));
+  const byValue=withOdds.length>0, rows=byValue?withOdds.slice(0,SCO_WN):P.slice(0,3).map(p=>({p,x:null,v:null}));   // 10 lignes du modèle (06/12/2026)
   const ids=new Set(rows.map(z=>z.p.id)), ext=[];
   for(const p of P){ if(ids.has(p.id)) continue; const r=recent3w(p); if(!(r?.p>0)) continue;
     if(!byValue){ ext.push({p,x:null,r,v:null}); continue; }
@@ -5239,7 +5259,7 @@ function xsOf(p){ return p&&p.ls>0?{xs:+p.ls.toFixed(2),x0:+(p.ls0??p.ls).toFixe
 // joueur (1 a marqué, 0 non, - n'a pas joué), dans l'ordre de sca — à la fusion entre appareils, scaR n'est repris
 // qu'avec le même sca (sinon il est réglé de nouveau sur place). Depuis le 22/11/2026, :buts:matchs:tirs des 3 dernières
 // semaines en fin de ligne (cote jouable selon les 3 semaines seules, suivie au bilan des buteurs) ; depuis la 2e livraison du 22/11, + 128
-// dans f pour un joueur ajouté en rose au bloc des buteurs de la carte (3 semaines, jusqu'à 5 par match, cotes de l'affichage). ≈ 0,7 Ko par match : mesure temporaire, à retirer du journal une fois
+// dans f pour un joueur ajouté en rose au bloc des buteurs de la carte (3 semaines, jusqu'à 5 par match, 8 depuis le 06/12/2026, cotes de l'affichage). ≈ 0,7 Ko par match : mesure temporaire, à retirer du journal une fois
 // le poids du marché tranché pour les buteurs (critère : 3 000 joueurs-matchs cotés réglés). D'ici là, le relevé
 // s'arrête de lui-même à SCA_MAX matchs (≈ 9 000 joueurs-matchs, ≈ 250 Ko) : le stockage ne grossit pas sans fin.
 const SCA_G={gap:1,d:2,hi:3,up:4}, SCA_MAX=300;
@@ -5762,7 +5782,7 @@ function scorerBilanHTML(bets,D,from){
     ${row('<b>proposés</b> (à valeur, depuis le 08/10)',R.v2)}${row('&nbsp;&nbsp;attaquants',R.F)}${row(`&nbsp;&nbsp;défenseurs (${pct(CFG.scMinD,0)} et plus)`,R.D)}
     ${row('&nbsp;&nbsp;annoncés moins de 12 %',R.b0)}${row('&nbsp;&nbsp;annoncés 12 à 20 %',R.b1)}${row('&nbsp;&nbsp;annoncés 20 à 30 %',R.b2)}${row('&nbsp;&nbsp;annoncés 30 % et plus',R.b3)}
     ${ZO.map((T,i)=>row(`&nbsp;&nbsp;cote ${bilOddLbl(i,SCO_ZCUT)}`,T,'bil-zone')).join('')}
-    ${row('écartés : écart suspect avec la cote',R.gap)}${row(`écartés : défenseur sous ${pct(CFG.scMinD,0)}`,R.d)}${row(`écartés : annoncés ${pct(CFG.scMaxP,0)} et plus (depuis le 25/10)`,R.hi,'bil-hi')}${row('écartés : relevés — valeur due au seul relèvement de la part (du 12 au 21/11)',R.up,'bil-up')}${row(`<span title="${escHtml(R3W_TIP)}">jouables selon les 3 dernières semaines seules (cote ≥ « dès 3 sem. », depuis le 22/11)</span>`,R.r3,'bil-r3')}${row('&nbsp;&nbsp;dont non proposés par le modèle',R.r3n,'bil-r3')}${row('&nbsp;&nbsp;dont aussi proposés par le modèle — en or, valeur des deux façons (28/11)',R.r3d,'bil-r3')}${row('&nbsp;&nbsp;dont ajoutés en rose à la carte du match (5 au plus, depuis le 22/11)',R.r3x,'bil-r3')}
+    ${row('écartés : écart suspect avec la cote',R.gap)}${row(`écartés : défenseur sous ${pct(CFG.scMinD,0)}`,R.d)}${row(`écartés : annoncés ${pct(CFG.scMaxP,0)} et plus (depuis le 25/10)`,R.hi,'bil-hi')}${row('écartés : relevés — valeur due au seul relèvement de la part (du 12 au 21/11)',R.up,'bil-up')}${row(`<span title="${escHtml(R3W_TIP)}">jouables selon les 3 dernières semaines seules (cote ≥ « dès 3 sem. », depuis le 22/11)</span>`,R.r3,'bil-r3')}${row('&nbsp;&nbsp;dont non proposés par le modèle',R.r3n,'bil-r3')}${row('&nbsp;&nbsp;dont aussi proposés par le modèle — en or, valeur des deux façons (28/11)',R.r3d,'bil-r3')}${row('&nbsp;&nbsp;dont ajoutés en rose à la carte du match (5 au plus du 22/11 au 05/12, 8 depuis le 06/12)',R.r3x,'bil-r3')}
     ${row('proposés avant le 08/10 (ancienne répartition)',R.v1)}
     ${row('les 3 plus probables de chaque match (depuis le 08/10)',R.top)}${row('&nbsp;&nbsp;dont le n°1',R.n1)}</table></div>
     <p class="note">Proposés : cote relevée au coup d'envoi au-dessus du « dès ». Les écartés sont suivis pour juger les garde-fous : bilan s'ils avaient été joués ; s'ils marquaient autant qu'annoncé, les garde-fous seraient trop stricts. Les plus probables n'ont pas de cote relevée : seulement marqué / annoncé. Par tranche (17/10) : un joueur annoncé haut mais « à valeur » est un joueur sur lequel le modèle est plus optimiste que le marché — si la tranche « 30 % et plus » reste sous l'annoncé, c'est là que le modèle se trompe. Depuis le 25/10, ces joueurs ne sont plus proposés (garde-fou : sur eux, le marché a raison) ; il sera levé si, à 40 écartés réglés pour cette raison, leur bilan à 1 u est positif. Par cote (12/11) : les bornes du bilan de tes paris ; quand « prudence » est allumée, une tranche où les proposés marquent au moins autant qu'annoncé (${SCO_ZMIN} cas ou plus) garde sa valeur « ✓ ». Relevés (12/11) : la valeur n'existe que par le relèvement de la part du joueur (répartition du 07/11) — montrés, jamais proposés, à trancher à 300 réglés.</p>

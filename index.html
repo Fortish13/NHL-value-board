@@ -288,6 +288,13 @@ td.cmb-best{outline:2px solid #f0b429;outline-offset:-2px;background:rgba(240,18
 .cmb-box{margin-top:12px;padding:10px 12px;border:1px solid var(--line2);border-radius:8px;background:rgba(255,255,255,.015)}
 .cmb-h{font-size:12px;margin:10px 0 4px;font-family:var(--disp);letter-spacing:.6px}
 .tscroll{overflow-x:auto}
+.vsc-st{width:56px}
+table.cmb tr.vsc-g td{border-top:none;padding:10px 6px 2px;font-size:10.5px;letter-spacing:1px;text-transform:uppercase;color:var(--dim)}
+table.cmb tr.vsc-more{display:none}
+table.cmb.vsc-open tr.vsc-more{display:table-row}
+@media (max-width:760px){ table.vsc-t th:first-child,table.vsc-t td:first-child{position:sticky;left:0;z-index:1;background:var(--panel);box-shadow:8px 0 8px -8px rgba(0,0,0,.7);white-space:normal;max-width:170px}
+  table.vsc-t tr.dbl td:first-child{background:linear-gradient(rgba(250,204,21,.08),rgba(250,204,21,.08)),var(--panel);box-shadow:inset 3px 0 0 var(--gold),8px 0 8px -8px rgba(0,0,0,.7)}
+  table.vsc-t td[colspan]{position:static;box-shadow:none;max-width:none} table.vsc-t .vsc-gl{position:sticky;left:6px;display:inline-block} }
 table.cmb{width:100%;border-collapse:collapse;font-size:12px}
 table.cmb th{font-size:10.5px;color:var(--dim);font-weight:500;padding:4px 6px;text-align:center;white-space:nowrap}
 table.cmb td{padding:5px 6px;text-align:center;border-top:1px solid var(--line2);white-space:nowrap}
@@ -606,7 +613,7 @@ const LEAGUE = { sogPerGame:29.4, teamToiMin:300 };  // repères ligue (TOI pati
 // DATE DE CETTE VERSION (19/10/2026) : affichée en haut de la page, dans l'auto-test et dans l'export (diag.version).
 // Export du 19/10 : l'outil en service était encore celui du 14/10 sans que rien ne le montre. La plus récente date
 // ouverte dans ce navigateur est gardée (nhlvb_build) : un fichier plus ancien le signale.
-const BUILD='2026-12-06';
+const BUILD='2026-12-10';
 const BUILD_REV=1;                                   // livraisons du même jour : « (2) » après la date (1 = rien)
 const buildLbl=(y=true,b=BUILD)=>`${b.slice(8,10)}/${b.slice(5,7)}${y?'/'+b.slice(0,4):''}`;
 
@@ -3628,8 +3635,31 @@ async function fetchScorerOdds(gids){
   try{ localStorage.setItem(SCUS_KEY,JSON.stringify(SCUS)); }catch(e){} syncSoon('cotes',10000);
   return {n,miss};
 }
+// PARI BUTEUR ENREGISTRÉ (10/12/2026) : une seule fiche, depuis le formulaire de la carte du match et depuis « Parier »
+// (Value / cotes). cl : couleur de la ligne au moment du pari (30/11/2026) ; po : poste du joueur (bilan, 14/10/2026) ;
+// la probabilité du modèle est figée au moment du pari.
+function scBetAdd(g,pl,so,stake,book,cl){
+  S.bets.push({ id:'b'+Date.now()+Math.floor(Math.random()*1e3), date:S.date, gameId:g.id, away:g.away.abv, home:g.home.abv,
+    sc:{id:pl.id,name:pl.name,team:pl.team,odd:so,...(pl.pos?{po:posKey(pl.pos)}:{}),...(pl.hors?{hors:true}:{}),...(cl?{cl}:{})}, combo:false, comboOdd:0, stake, book,
+    pModel:{sc:pl.pGoal}, settled:null });
+  saveBets(); render(); renderBt(); toast(`Pari buteur enregistré · ${pl.name} @ ${fmt(so,2)} · ${fmt(stake,2)} €${cl==='o'?' · ligne en or':(cl==='r'?' · ligne rose':'')}`);
+}
+// couleur gardée pour un pari de Value / cotes : en or si le joueur l'est à ta cote, sinon celle de sa ligne sur la carte —
+// la même, sauf pour un joueur hors du bloc de la carte (au-delà des 10 meilleures valeurs de son match et des 8 roses)
+function valBetCol(g,pl,so){ return dblOf(pl,so)?'o':cardColOf(g,S.proj.get(g.id),pl.id); }
 function bindScorerButtons(){
   if(document._scusBound) return; document._scusBound=1;
+  // « Parier » (Value / cotes, 10/12/2026) : la cote de ton book (case « ta cote » de la ligne) et ta mise
+  document.addEventListener('click',ev=>{ const b=ev.target.closest?.('[data-vbet]'); if(!b) return;
+    const [gid,pid]=b.dataset.vbet.split(':'), g=S.games.find(x=>String(x.id)===gid), pl=g&&scorerPick(g.id,+pid), tr=b.closest('tr');
+    if(!pl||!tr){ toast('Joueur introuvable : recharge la journée'); return; }
+    const oi=tr.querySelector('[data-sco]'), si=tr.querySelector('[data-vstake]');
+    const so=+String(oi?.value||'').replace(',','.'), stake=+String(si?.value||'').replace(',','.');
+    if(!(so>1)){ toast('Indique la cote de ton book (case « ta cote »)'); oi?.focus(); return; }
+    if(!(stake>0)){ toast('Indique ta mise'); si?.focus(); return; }
+    scBetAdd(g,pl,so,stake,null,valBetCol(g,pl,so)); });
+  document.addEventListener('click',ev=>{ const b=ev.target.closest?.('[data-vscmore]'); if(!b) return;   // voir / replier les autres
+    S.vscMore=!S.vscMore; b.closest('table')?.classList.toggle('vsc-open',S.vscMore); b.textContent=S.vscMore?'Replier':`Voir les ${b.dataset.vscmore} autres`; });
   // « ＋ » : ouvre le formulaire de la carte (onglet Matchs), en mode buteur, joueur et cote pré-remplis
   document.addEventListener('click',ev=>{ const b=ev.target.closest?.('[data-scbet]'); if(!b) return;
     const [gid,pid]=b.dataset.scbet.split(':'), g=S.games.find(x=>String(x.id)===gid), R=g&&S.proj.get(g.id), pl=R?.players?.find(x=>String(x.id)===pid);
@@ -4590,10 +4620,7 @@ function bindBetForms(){
       if(!pl){ toast('Choisis le joueur'); return; }
       if(!(so>1)){ toast('Indique ta cote buteur'); return; }
       const cl=cardColOf(g,S.proj.get(gid),pl.id);          // couleur de sa ligne sur la carte au moment du pari (30/11/2026)
-      S.bets.push({ id:'b'+Date.now()+Math.floor(Math.random()*1e3), date:S.date, gameId:gid, away:g.away.abv, home:g.home.abv,
-        sc:{id:pl.id,name:pl.name,team:pl.team,odd:so,...(pl.pos?{po:posKey(pl.pos)}:{}),...(pl.hors?{hors:true}:{}),...(cl?{cl}:{})}, combo:false, comboOdd:0, stake, book:v('book').value.trim()||null,   // po : poste du joueur (bilan, 14/10/2026)
-        pModel:{sc:pl.pGoal}, settled:null });                // on fige la probabilité du modèle au moment du pari
-      saveBets(); render(); renderBt(); toast(`Pari buteur enregistré · ${pl.name} @ ${fmt(so,2)} · ${fmt(stake,2)} €${cl==='o'?' · ligne en or':(cl==='r'?' · ligne rose':'')}`); return;
+      scBetAdd(g,pl,so,stake,v('book').value.trim()||null,cl); return;   // même fiche que « Parier » de Value / cotes (10/12/2026)
     }
     const combo=v('combo').checked, cOdd=+String(v('combodd').value).replace(',','.');
     if(combo){
@@ -4657,9 +4684,7 @@ function renderProps(){
   for(const r of rows){ r.sp=shotProfile(r); const g=S.games.find(x=>x.id===r.gid); r.x=g&&!r.noHist?oddFor(g,r):null; r.us=g?usOddFor(g,r):null; r.v=r.x?r.pGoal*r.x.o-1:null; const r3=recent3w(r); r.v3=r3&&r3.p>0&&r.x?r3.p*r.x.o-1:null; }
   rows.sort((a,b)=> (!!a.hors-!!b.hors) || (sort==='val'? ((b.v??-9)-(a.v??-9)) : sort==='v3'? ((b.v3??-9)-(a.v3??-9)) : sort==='ppt'? b.pPoint-a.pPoint : sort==='psog'? b.pS3-a.pS3 : b.pGoal-a.pGoal));
   const nLoad=S.games.filter(g=>g.type!==1&&S.odds[g.id]?.eventId&&!scusLoaded(g)).length;
-  el.innerHTML=`${scoTrackWarn()}${scoBandNote()}${nLoad&&$('#oddsKey')?.value.trim()?(()=>{ const L=credLeft();
-    if(L!=null&&L<nLoad) return `<div style="margin:0 0 8px" class="dimtxt cred-few">Cotes buteur US des ${nLoad} match(s) : ${nLoad} crédit${nLoad>1?'s':''}, il t'en reste ${Math.max(0,L)}${L>0?' — charge-les match par match (bloc buteurs de la carte du match)':' (remis à zéro le 1er du mois)'}.</div>`;
-    return `<div style="margin:0 0 8px"><button class="btn sm" data-scusall="1">Charger les cotes buteur US des ${nLoad} match(s) (${nLoad} crédit${nLoad>1?'s':''}${L!=null?` · ${L} restants`:''}${(()=>{ const B=credBudget(); return B?` · budget du jour ${B.spent}/${B.allow}${B.spent+nLoad>B.allow?', dépassé':''}`:''; })()})</button> <span class="dimtxt" style="font-size:11.5px">puis « Trier : valeur » pour voir les meilleurs rapports</span></div>`; })():''}<div class="tscroll props-scroll"><table><thead><tr>
+  el.innerHTML=`${scoTrackWarn()}${scoBandNote()}${scusAllHTML(nLoad,'puis « Trier : valeur » pour voir les meilleurs rapports')}<div class="tscroll props-scroll"><table><thead><tr>
     <th class="l">Joueur</th><th class="l">Éq.</th><th class="l">Adv. / gardien</th><th title="Temps de jeu par match, saison (en dessous : moyenne de ses derniers matchs, que le modèle mêle à la saison)">TOI</th><th title="Temps de jeu en supériorité par match">TOI PP</th><th title="Buts par 60 min en jeu normal / en supériorité">B/60 normal · PP</th><th>Forme</th>${SHOT_TH}<th title="Buts attendus ce soir = tirs attendus × réussite retenue × ajustement du match (détail au survol)">Buts att.</th>
     <th>But</th><th>Cote</th><th title="Cote minimale pour qu'un pari buteur vaille le coup">Dès</th><th title="${escHtml(R3W_TIP)}">Dès 3 sem.</th><th title="Meilleure cote buteur des bookmakers américains (The Odds API)">Cote US</th><th>Ta cote</th><th>Valeur</th><th>2+ buts</th><th>1+ point</th><th>Cote</th><th title="Tirs attendus ce soir : tirs/60 × minutes (derniers matchs mêlés à la saison) × forme au tir, ramenés aux tirs attendus de l'équipe">Tirs proj.</th><th>2+</th><th>3+</th><th>4+</th>
   </tr></thead><tbody>${rows.map(p=>`<tr>
@@ -5095,6 +5120,57 @@ async function fetchOdds(opt){
   }catch(e){ setStatus(statusAvant+' · cotes indisponibles'); toast('Cotes indisponibles : '+String(e).slice(0,80)); }
 }
 
+// bouton « Charger les cotes buteur US des N matchs » (Buteurs & tirs ; Value / cotes depuis le 10/12/2026) ; pas assez
+// de crédits : le dire plutôt que de lancer un chargement qui s'arrêterait en route
+function scusAllHTML(nLoad,hint){ if(!(nLoad&&$('#oddsKey')?.value.trim())) return ''; const L=credLeft();
+    if(L!=null&&L<nLoad) return `<div style="margin:0 0 8px" class="dimtxt cred-few">Cotes buteur US des ${nLoad} match(s) : ${nLoad} crédit${nLoad>1?'s':''}, il t'en reste ${Math.max(0,L)}${L>0?' — charge-les match par match (bloc buteurs de la carte du match)':' (remis à zéro le 1er du mois)'}.</div>`;
+    return `<div style="margin:0 0 8px"><button class="btn sm" data-scusall="1">Charger les cotes buteur US des ${nLoad} match(s) (${nLoad} crédit${nLoad>1?'s':''}${L!=null?` · ${L} restants`:''}${(()=>{ const B=credBudget(); return B?` · budget du jour ${B.spent}/${B.allow}${B.spent+nLoad>B.allow?', dépassé':''}`:''; })()})</button> <span class="dimtxt" style="font-size:11.5px">${hint}</span></div>`; }
+// BUTEURS À VALEUR EN TÊTE DE « VALUE / COTES » (10/12/2026). Demandes de Nicolas : « quand je mets à jour les cotes, me
+// mettre plutôt les valeurs buteur plus tôt que vainqueur, et ceux en or ? ça permettrait en un coup d'œil les meilleures
+// valeurs », puis « la possibilité dans cet onglet de remplir les cotes de mon book et ma mise ». Matchs pas encore
+// commencés de la journée : les buteurs que le modèle propose — valeur ≥ seuil sans garde-fou, le « ✓ » de la carte et le
+// drapeau 4 du journal — à la cote de la carte (ta cote, sinon la meilleure US) ; en or d'abord, puis les autres, chacun
+// par valeur décroissante ; au-delà de VSC_WN blancs, repliés. Proposé à la cote US mais plus à ta cote : gardé, replié, en
+// dernier (pour corriger une saisie). « Ta cote » est la même case que dans Matchs et Score prédit : la valeur et l'or
+// suivent la saisie. Mise (celle de ton dernier pari buteur, à changer) puis « Parier » : même fiche que le formulaire de
+// la carte (scBetAdd). Affichage et saisie seulement : le modèle, le journal et les conseils ne changent pas.
+const VSC_WN=10;
+function valScoList(up){ const L=[]; let nOdds=0;
+  const prop=(p,o)=>o>1&&p.pGoal*o-1>=CFG.minEdge&&!scoGuard(p,o);
+  for(const g of up){ const R=S.proj.get(g.id); if(!R?.players?.length) continue;
+    for(const p of R.players){ if(p.noHist||!(p.pGoal>0)) continue; const x=oddFor(g,p); if(!x) continue; nOdds++;
+      const u=usOddFor(g,p), pe=prop(p,x.o); if(!pe&&!(u&&prop(p,u.o))) continue;
+      const d=pe?dblOf(p,x.o):null; L.push({g,p,x,u,v:p.pGoal*x.o-1,d,st:d?'o':(pe?'n':'x')}); } }
+  const rk={o:0,n:1,x:2}; L.sort((a,b)=>(rk[a.st]-rk[b.st])||(b.v-a.v));
+  return {L,nOdds}; }
+function lastScStake(){ for(let i=S.bets.length-1;i>=0;i--){ const b=S.bets[i]; if(b?.sc&&+b.stake>0) return +b.stake; } return ''; }
+function valScoRowHTML(z,stk,hide){ const {g,p,x,u}=z, k=`${g.id}:${p.id}`, need=(1+CFG.minEdge)/p.pGoal, r=recent3w(p), nOr=r?.p>0?Math.max(r.need,need):0;
+  const mine=S.bets.filter(b=>b?.sc&&b.date===S.date&&b.gameId===g.id&&+b.sc.id===+p.id), cls=[z.d?'dbl':'',hide?'vsc-more':''].filter(Boolean).join(' ');
+  return `<tr${cls?` class="${cls}"`:''} data-dbl="${k}"><td class="l"><b>${escHtml(p.name)}</b> <span class="dimtxt">${p.team}${posKey(p.pos)==='D'?' · déf.':''}</span><span data-dblt="${k}">${dblTagHTML(p,x.o)}</span>${mine.length?` <span class="up vsc-done" title="${escHtml('Déjà parié : '+mine.map(b=>`${fmt(b.stake,2)} € à ${fmt(b.sc.odd,2)}`).join(' · '))}">✓ parié</span>`:''}<div class="sh2">${g.away.abv} @ ${g.home.abv} · ${hhmm(g.start)}</div></td>`
+    +`<td class="mono"><span data-scov="${k}">${scoValTxt(p.pGoal,x.o,p)}</span><div class="sh2">dès ${fmt(need,2)}${nOr>need+1e-9?` · <span class="c-or">or ${fmt(nOr,2)}</span>`:''}</div></td>`
+    +`<td><input class="sco-in" type="number" step="0.01" min="1.01" placeholder="ta cote" data-sco="${k}" value="${scoOdd(g.id,p.id)||''}"></td>`
+    +`<td><input class="sco-in vsc-st" type="number" step="0.5" min="0" placeholder="mise" data-vstake="${k}" value="${stk}"></td>`
+    +`<td><button class="btn sm" data-vbet="${k}" title="Enregistrer ce pari buteur : la cote de ton book (case « ta cote ») et ta mise">Parier</button></td>`
+    +`<td class="mono">${u?`${fmt(u.o,2)}<div class="sh2">${escHtml(u.b||'US')}</div>`:'—'}</td><td class="mono">${pct(p.pGoal,0)}</td></tr>`; }
+function valScoHTML(){
+  const up=S.games.filter(g=>S.proj.get(g.id)&&!gameStarted(g)), sec='<div class="sec">Buteurs à valeur du jour — en or d\'abord</div>';
+  if(!up.length) return `${sec}<div class="empty">Tous les matchs de la journée ont commencé : plus de buteur à jouer avant le match.</div>`;
+  const btn=scusAllHTML(S.games.filter(g=>g.type!==1&&S.odds[g.id]?.eventId&&!scusLoaded(g)).length,'les buteurs à valeur s\'affichent ici, ceux en or d\'abord');
+  const {L,nOdds}=valScoList(up);
+  if(!L.length) return `${sec}${btn}<div class="empty">${!Object.keys(S.odds).length?'Récupère d\'abord les cotes de la journée (« Récupérer cotes » ci-dessus), puis charge les cotes buteur US.'
+    :!nOdds?(btn?'Charge les cotes buteur US (bouton ci-dessus).':'Pas encore de cote buteur pour les matchs à venir : charge les cotes buteur US depuis le bloc des buteurs de la carte d\'un match, ou saisis ta cote.')
+    :`Aucun buteur à valeur (+${(100*CFG.minEdge).toFixed(0)} % selon le modèle, sans garde-fou) sur ${up.length>1?`les ${up.length} matchs`:'le match'} à venir.`}</div>`;
+  const G=L.filter(z=>z.st==='o'), W=L.filter(z=>z.st==='n'), X=L.filter(z=>z.st==='x'), more=Math.max(0,W.length-VSC_WN)+X.length, stk=lastScStake();
+  const grp=(t,n,h)=>`<tr class="vsc-g${h?' vsc-more':''}"><td class="l" colspan="7"><span class="vsc-gl">${t} (${n})</span></td></tr>`, noUS=up.filter(g=>!scusLoaded(g)).length;
+  return `${sec}${btn}<div class="dimtxt vsc-sum" style="font-size:11.5px;margin:0 0 4px">${G.length} en or · ${W.length} proposé${W.length>1?'s':''} par le modèle${X.length?` · ${X.length} plus à ta cote`:''} — ${up.length} match${up.length>1?'s':''} à venir${noUS?` (${noUS} sans cotes buteur US)`:''}</div>
+    <div class="tscroll"><table class="cmb vsc-t${S.vscMore?' vsc-open':''}"><tr><th class="l">buteur · match</th><th title="Probabilité selon le modèle × cote − 1, à ta cote si tu l'as saisie, sinon à la meilleure cote US ; dessous, la cote minimale pour qu'il soit proposé (« or » : pour qu'il reste en or)">valeur</th><th title="La cote de ton book : même case que dans Matchs et Score prédit">ta cote</th><th>mise €</th><th></th><th title="Meilleure cote des bookmakers américains (The Odds API) : la référence">cote US</th><th title="Probabilité de marquer selon le modèle">marque</th></tr>
+    ${G.length?grp('<span class="c-or">En or</span> — jouables des deux façons',G.length)+G.map(z=>valScoRowHTML(z,stk)).join(''):''}
+    ${W.length?grp('Proposés par le modèle',W.length)+W.slice(0,VSC_WN).map(z=>valScoRowHTML(z,stk)).join(''):''}
+    ${more?`<tr class="vsc-tg"><td class="l" colspan="7"><span class="vsc-gl"><button class="btn sm" data-vscmore="${more}">${S.vscMore?'Replier':`Voir les ${more} autres`}</button> <span class="dimtxt">${W.length>VSC_WN?'blancs à plus faible valeur':''}${W.length>VSC_WN&&X.length?', puis ':''}${X.length?'ceux qui ne sont plus à valeur à ta cote':''}</span></span></td></tr>`
+      +W.slice(VSC_WN).map(z=>valScoRowHTML(z,stk,true)).join('')+(X.length?grp('Plus à valeur à ta cote',X.length,true)+X.map(z=>valScoRowHTML(z,stk,true)).join(''):''):''}
+    </table></div>
+    <div class="dimtxt vsc-note" style="font-size:11px;margin:3px 0 16px"><b class="c-or" title="${escHtml(GOLD_TIP)}">En or</b> : le modèle les propose ET leurs seules 3 dernières semaines aussi, à cette cote. <b>Ta cote</b> : celle de ton book — la valeur et l'or se recalculent dessus. <b>Dès</b> : cote minimale pour que le modèle le propose (+${(100*CFG.minEdge).toFixed(0)} %) ; « or » : pour qu'il reste en or. <b>Parier</b> : enregistre le pari comme depuis la carte du match (même fiche, couleur de la ligne gardée pour le bilan).</div>`;
+}
 function renderValue(){
   const el=$('#value');
   if(!S.proj.size){ el.innerHTML='<div class="empty">Charge une journée d\'abord.</div>'; return; }
@@ -5133,6 +5209,7 @@ function renderValue(){
         : `Aucun pari au-dessus du seuil d'edge (${pct(CFG.minEdge,0)}). C'est le cas normal la plupart des soirs.`}</div>`;
 
   el.innerHTML=`${creditBanner()}${credLineHTML()}
+    <div class="vsc-box">${valScoHTML()}</div>
     <div class="note" style="margin-bottom:6px"><span class="tbadge t1">N1</span> tous les critères réunis : edge ≥ ${pct(CFG.t1Edge,0)}, écart au marché ≤ ${(100*CFG.t1Gap).toFixed(0)} pts, marché simple, cote ${fmt(CFG.t1OddsMin,2)}–${fmt(CFG.t1OddsMax,2)}, gardiens confirmés et cotes relevées après confirmation.
       <span class="tbadge t2">N2</span> il en manque au moins un : mise × ${CFG.t2Stake} (survole la ligne pour voir lequel).</div>
     <div class="sec">Sélection du jour — ${CFG.betMode==='winner'?`vainqueurs prévus seulement (sens du pronostic), valeur ≥ ${pct(CFG.favEdge,0)}`:`valeur pure, edge ≥ ${pct(CFG.minEdge,0)}`} · mise ${CFG.kellyFrac===0.5?'demi-Kelly':'Kelly ×'+CFG.kellyFrac} plafonnée à ${pct(CFG.maxStake,1)} de ${unit} u</div>

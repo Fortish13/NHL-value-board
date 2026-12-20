@@ -613,7 +613,7 @@ const LEAGUE = { sogPerGame:29.4, teamToiMin:300 };  // repères ligue (TOI pati
 // DATE DE CETTE VERSION (19/10/2026) : affichée en haut de la page, dans l'auto-test et dans l'export (diag.version).
 // Export du 19/10 : l'outil en service était encore celui du 14/10 sans que rien ne le montre. La plus récente date
 // ouverte dans ce navigateur est gardée (nhlvb_build) : un fichier plus ancien le signale.
-const BUILD='2026-12-10';
+const BUILD='2026-12-20';
 const BUILD_REV=1;                                   // livraisons du même jour : « (2) » après la date (1 = rien)
 const buildLbl=(y=true,b=BUILD)=>`${b.slice(8,10)}/${b.slice(5,7)}${y?'/'+b.slice(0,4):''}`;
 
@@ -4987,15 +4987,32 @@ function bestBets(g,R,O){
 }
 
 /* ---------- cotes ---------- */
+// MATCH D'UN ÉVÉNEMENT DE THE ODDS API (20/12/2026). Sur terrain neutre, ESPN et les bookmakers ne désignent pas toujours
+// la même équipe « à domicile » : Global Series à Düsseldorf, 2e match (20/12), ESPN CHI @ OTT, bookmakers OTT @ CHI —
+// reconnu seulement dans le sens d'ESPN, le match restait sans aucune cote. Un événement se reconnaît donc à ses deux
+// équipes, dans un sens ou dans l'autre (sw : sens inversé, les prix sont remis dans le sens d'ESPN par applyOdds), et au
+// plus près du coup d'envoi, à ODDS_DT au plus : une même affiche ne revient qu'au mieux le surlendemain. Sans heure d'un
+// côté ou de l'autre : pas de condition d'heure (comme avant).
+const ODDS_DT=12*3600e3;
+function oddsGameOf(ev){
+  if(!ev?.away_team||!ev?.home_team) return null;
+  const t=Date.parse(ev.commence_time); let best=null;
+  for(const x of S.games){
+    const st=matchTeam(ev.away_team,x.away.abv)&&matchTeam(ev.home_team,x.home.abv), sw=!st&&matchTeam(ev.away_team,x.home.abv)&&matchTeam(ev.home_team,x.away.abv);
+    if(!st&&!sw) continue;
+    const dt=Math.abs(t-Date.parse(x.start));
+    if(isFinite(dt)&&dt>ODDS_DT) continue;
+    if(!best||(isFinite(dt)&&!(dt>=best.dt))) best={g:x,sw,dt};
+  }
+  return best;
+}
 // Réponse de The Odds API → S.odds (matchs de la journée chargée) ; renvoie les événements retenus (gardés).
 function applyOdds(data){
   const kept=[];
   S.odds={};
   for(const ev of data){
-    const d=ev.commence_time.slice(0,10);
-    const g=S.games.find(x=>ev.away_team&&ev.home_team&&
-      matchTeam(ev.away_team,x.away.abv)&&matchTeam(ev.home_team,x.home.abv));
-    if(!g) continue;
+    const mg=oddsGameOf(ev); if(!mg) continue;
+    const g=mg.g, gH=mg.sw?ev.away_team:ev.home_team, gA=mg.sw?ev.home_team:ev.away_team;   // équipes dans le sens d'ESPN
     // On garde le détail par bookmaker : un combiné n'est jouable que si
     // les deux jambes sont chez le MÊME book.
     const byBook={};
@@ -5007,7 +5024,7 @@ function applyOdds(data){
         if(m.key==='h2h'){
           const three=(m.outcomes||[]).length>=3;
           for(const o of m.outcomes){
-            const isH=o.name===ev.home_team, isA=o.name===ev.away_team;
+            const isH=o.name===gH, isA=o.name===gA;
             if(three){ if(isH)B.w3.h=o.price; else if(isA)B.w3.a=o.price; else B.w3.d=o.price; }
             else { if(isH)B.h=o.price; if(isA)B.a=o.price; }
           }
